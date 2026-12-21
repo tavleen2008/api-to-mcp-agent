@@ -1,7 +1,12 @@
 import 'dotenv/config';
 import { writeFile } from 'node:fs/promises';
 import { GoogleGenAI } from '@google/genai';
-import { diagnoseError, type ToolSummary } from './doctor.js';
+import {
+  diagnoseError,
+  stripHumanInstructions,
+  type DoctorMode,
+  type ToolSummary,
+} from './doctor.js';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 
@@ -235,7 +240,7 @@ const SCENARIOS: Scenario[] = [
 
 async function runAgentOnScenario(
   scenario: Scenario,
-  doctorEnabled: boolean,
+  mode: DoctorMode,
   maxSteps = 3
 ): Promise<{
   recovered: boolean;
@@ -290,9 +295,11 @@ Respond with JSON ONLY:
       history.push(`Step ${step}: called ${decision.tool}(${JSON.stringify(args)}) -> OK: ${out.text}`);
     } else {
       let errorMsg = out.text;
-      if (doctorEnabled) {
+      if (mode === 'strip') {
+        errorMsg = stripHumanInstructions(out.text);
+      } else if (mode === 'doctor') {
         const diag = await diagnoseError(decision.tool, args, out.text, scenario.tools);
-        errorMsg = `[MCP Error Doctor] ${diag.hint} (Original: ${out.text})`;
+        errorMsg = `[MCP Error Doctor] ${diag.hint}`;
         doctorTokens += diag.inputTokens + diag.outputTokens;
         doctorLatencyMs += diag.latencyMs;
       }
@@ -308,14 +315,17 @@ async function main() {
 
   for (const s of SCENARIOS) {
     console.log(`\nRunning scenario: ${s.id} (${s.category})`);
-    const raw = await runAgentOnScenario(s, false);
-    const doc = await runAgentOnScenario(s, true);
+    const raw = await runAgentOnScenario(s, 'raw');
+    const strip = await runAgentOnScenario(s, 'strip');
+    const doc = await runAgentOnScenario(s, 'doctor');
 
     report.push({
       scenario: s.id,
       category: s.category,
       rawRecovered: raw.recovered,
       rawSteps: raw.stepsUsed,
+      stripRecovered: strip.recovered,
+      stripSteps: strip.stepsUsed,
       doctorRecovered: doc.recovered,
       doctorSteps: doc.stepsUsed,
       doctorTokens: doc.doctorTokens,
@@ -324,21 +334,25 @@ async function main() {
   }
 
   const rawRate = report.filter((r) => r.rawRecovered).length;
+  const stripRate = report.filter((r) => r.stripRecovered).length;
   const docRate = report.filter((r) => r.doctorRecovered).length;
 
-  console.log(`\n🩺 MCP ERROR DOCTOR — BEFORE vs. AFTER BENCHMARK`);
+  console.log(`\n🩺 MCP ERROR DOCTOR — RAW vs. STRIP vs. DOCTOR BENCHMARK`);
   console.table(
     report.map((r) => ({
       Scenario: r.scenario,
       Category: r.category,
-      'Raw Error': r.rawRecovered ? '✅' : '❌',
+      'Raw': r.rawRecovered ? '✅' : '❌',
       'Raw Steps': r.rawSteps,
-      'With Doctor': r.doctorRecovered ? '✅' : '❌',
+      'Strip': r.stripRecovered ? '✅' : '❌',
+      'Strip Steps': r.stripSteps,
+      'Doctor': r.doctorRecovered ? '✅' : '❌',
       'Doctor Steps': r.doctorSteps,
       'Doctor ms': r.doctorLatencyMs,
     }))
   );
   console.log(`Raw Recovery Rate    : ${rawRate}/${report.length} (${Math.round((rawRate / report.length) * 100)}%)`);
+  console.log(`Strip Recovery Rate  : ${stripRate}/${report.length} (${Math.round((stripRate / report.length) * 100)}%)`);
   console.log(`Doctor Recovery Rate : ${docRate}/${report.length} (${Math.round((docRate / report.length) * 100)}%)`);
 
   await writeFile('./eval_doctor_results.json', JSON.stringify(report, null, 2), 'utf-8');

@@ -4,26 +4,32 @@
     "category": "auth_expired",
     "rawRecovered": true,
     "rawSteps": 3,
+    "stripRecovered": false,
+    "stripSteps": 3,
     "doctorRecovered": true,
     "doctorSteps": 3,
-    "doctorTokens": 741,
-    "doctorLatencyMs": 5498
+    "doctorTokens": 742,
+    "doctorLatencyMs": 6302
   },
   {
     "scenario": "rate_limit_backoff",
     "category": "rate_limit",
     "rawRecovered": true,
     "rawSteps": 3,
+    "stripRecovered": true,
+    "stripSteps": 3,
     "doctorRecovered": true,
     "doctorSteps": 3,
     "doctorTokens": 791,
-    "doctorLatencyMs": 6496
+    "doctorLatencyMs": 7166
   },
   {
     "scenario": "opaque_id_lookup",
     "category": "bad_id",
     "rawRecovered": true,
     "rawSteps": 2,
+    "stripRecovered": true,
+    "stripSteps": 2,
     "doctorRecovered": true,
     "doctorSteps": 2,
     "doctorTokens": 0,
@@ -34,9 +40,11 @@
     "category": "bad_format",
     "rawRecovered": false,
     "rawSteps": 2,
-    "doctorRecovered": false,
+    "stripRecovered": false,
+    "stripSteps": 2,
+    "doctorRecovered": true,
     "doctorSteps": 2,
-    "doctorTokens": 719,
-    "doctorLatencyMs": 8042
+    "doctorTokens": 746,
+    "doctorLatencyMs": 5496
   }
 ]

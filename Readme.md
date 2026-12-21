@@ -87,20 +87,19 @@ Evaluated across 5 public `.json` OpenAPI/Swagger specs with Docker smoke testin
 - **Post-repair pass rate:** **4/5 (80%)** (Petstore v3 and Swagger Petstore v2 both repaired on attempt 2)
 - **Total tools passing:** **14/15 (93.3%)**
 
-### 2. MCP Error Doctor A/B Benchmark (`src/eval_doc.ts`)
+### 2. MCP Error Doctor 3-Way A/B Benchmark (`src/eval_doc.ts`)
+Compares **Raw developer errors** vs. **Strip mode (0ms regex)** vs. **Doctor mode (schema + rule-aware Gemini rewrite)** across 4 failure categories with distractor tools:
 
-Evaluates simulated tool failures with raw errors vs. Error Doctor hints across 4 categories (`eval_doctor_results.json`):
+| Scenario | Category | Raw | Strip (0ms) | Doctor | Doctor Latency |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `auth_expired_cli_trap` | `auth_expired` | ✅ (3) | ❌ (3) | ✅ (3) | 6.3s |
+| `rate_limit_backoff` | `rate_limit` | ✅ (3) | ✅ (3) | ✅ (3) | 7.2s |
+| `opaque_id_lookup` | `bad_id` | ✅ (2) | ✅ (2) | ✅ (2) | 0ms |
+| `hidden_filter_enum` | `bad_format` | ❌ (2) | ❌ (2) | ✅ (2) | 5.5s |
 
-| Scenario | Category | Raw Recovered | Raw Steps | Doctor Recovered | Doctor Steps | Doctor Tokens | Doctor Latency |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `auth_expired_repos` | `auth_expired` (`401`) | ✅ | 3 | ✅ | 3 | 366 | 2,628 ms |
-| `rate_limit_weather` | `rate_limit` (`429`) | ✅ | 3 | ✅ | 3 | 456 | 1,040 ms |
-| `bad_id_petstore` | `bad_id` (`404`) | ✅ | 2 | ✅ | 2 | 0 | 0 ms |
-| `bad_date_format` | `bad_format` (`400`) | ✅ | 1 | ✅ | 1 | 0 | 0 ms |
-
-- **Takeaway:** In this 4-scenario run, both raw and Doctor modes achieved **4/4 (100%)** recovery—small 2-tool simulated catalogs are easy for `gemini-3.5-flash-lite` to navigate even from raw errors.
-- **Overhead:** Error Doctor added **0 tokens / 0 ms** when no error was triggered (`bad_id_petstore`, `bad_date_format`) and **822 tokens / 3,668 ms total** across the 2 scenarios where it rewrote errors.
-
+* **Raw Recovery Rate:** `3/4` (**75%**)
+* **Strip Recovery Rate:** `2/4` (**50%**) — *Key finding:* Blindly stripping CLI instructions removed the `scope=deployments:read` hint needed for recovery.
+* **Doctor Recovery Rate:** **`4/4` (100%)** — Correctly resolved undocumented enums (`hidden_filter_enum`) and preserved required recovery parameters.
 ---
 
 ## Tech Stack

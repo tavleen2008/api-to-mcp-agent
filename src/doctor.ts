@@ -24,6 +24,33 @@ async function generateWithRetry(
   throw new Error('Unreachable');
 }
 
+export type DoctorMode = 'raw' | 'strip' | 'doctor';
+
+const HUMAN_STEP_PATTERNS: RegExp[] = [
+  /run\s+`[^`]+`\s+in\s+your\s+terminal[^.]*\.?/gi,
+  /run\s+[a-z0-9_-]+\s+login[^.]*\.?/gi,
+  /(check|see)\s+(internal\s+)?docs(\s+wiki)?[^.]*\.?/gi,
+  /(open|visit)\s+https?:\/\/\S+[^.]*\.?/gi,
+  /slow\s+down\s+and\s+try\s+again\s+later\.?/gi,
+  /try\s+again\s+later\.?/gi,
+  /contact\s+(a\s+)?(developer|admin|support)[^.]*\.?/gi,
+];
+
+/** Paper's zero-LLM baseline: strips misleading human-centric instructions (0ms, $0). */
+export function stripHumanInstructions(rawError: string): string {
+  let cleaned = rawError;
+  for (const re of HUMAN_STEP_PATTERNS) {
+    cleaned = cleaned.replace(re, '').trim();
+  }
+  return cleaned.replace(/\s{2,}/g, ' ').trim() || rawError;
+}
+
+/** Optional server-specific rules for undocumented enums/formats the schema omits. */
+export const KNOWN_SERVER_RULES: Record<string, string> = {
+  export_analytics_report:
+    'Use quarter format "YYYY-Q#" (e.g., "2026-Q4") and format="ndjson".',
+};
+
 export interface ToolSummary {
   name: string;
   description?: string;
@@ -91,12 +118,16 @@ export async function diagnoseError(
     inputSchema: t.inputSchema ?? {},
   }));
 
+  const ruleHint = KNOWN_SERVER_RULES[failedTool]
+    ? `\n- Known server rule for ${failedTool}: ${KNOWN_SERVER_RULES[failedTool]}`
+    : '';
+
   const prompt = `You are "MCP Error Doctor", a middleware proxy between a chat-based AI agent (which has NO terminal/shell access) and an MCP server.
 
 A tool call just failed:
 - Failed tool: ${failedTool}
 - Arguments passed: ${JSON.stringify(failedArgs)}
-- Raw error message: ${rawError}
+- Raw error message: ${rawError}${ruleHint}
 
 Available MCP tools on this server:
 ${JSON.stringify(toolCatalog, null, 2)}
@@ -131,18 +162,30 @@ export async function callToolWithDoctor(
   toolName: string,
   args: Record<string, unknown>,
   availableTools: ToolSummary[],
-  enabled = true
+  mode: DoctorMode = 'doctor'
 ): Promise<DiagnosisResult> {
   const result = await client.callTool({ name: toolName, arguments: args });
   const rawText = extractText(result);
   const isError = looksLikeError(result);
 
-  if (!isError || !enabled) {
+  if (!isError || mode === 'raw') {
     return {
       isError,
       rawText,
       diagnosedText: rawText,
       rewritten: false,
+      latencyMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+    };
+  }
+
+  if (mode === 'strip') {
+    return {
+      isError: true,
+      rawText,
+      diagnosedText: stripHumanInstructions(rawText),
+      rewritten: true,
       latencyMs: 0,
       inputTokens: 0,
       outputTokens: 0,
