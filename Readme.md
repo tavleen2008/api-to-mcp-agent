@@ -100,6 +100,7 @@ Compares **Raw developer errors** vs. **Strip mode (0ms regex)** vs. **Doctor mo
 * **Raw Recovery Rate:** `3/4` (**75%**)
 * **Strip Recovery Rate:** `2/4` (**50%**) — *Key finding:* Blindly stripping CLI instructions removed the `scope=deployments:read` hint needed for recovery.
 * **Doctor Recovery Rate:** **`4/4` (100%)** — Correctly resolved undocumented enums (`hidden_filter_enum`) and preserved required recovery parameters.
+
 ---
 
 ## Tech Stack

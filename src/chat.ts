@@ -4,6 +4,8 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import * as readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
+import path from 'node:path';
+import { callToolWithDoctor, type DoctorMode, type ToolSummary } from './doctor.js';
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
@@ -12,16 +14,34 @@ if (!apiKey) {
 const ai = new GoogleGenAI({ apiKey });
 
 async function main() {
-  // 1. Connect to your generated MCP server
+  const modeArg = process.argv[2];
+  const mode: DoctorMode =
+    modeArg === 'raw' || modeArg === 'strip' || modeArg === 'doctor' ? modeArg : 'doctor';
+
+  // 1. Connect to your generated MCP server inside the locked-down Docker sandbox
+  const workspacePath = path.resolve('./workspace');
   const transport = new StdioClientTransport({
-    command: 'npx',
-    args: ['tsx', './workspace/server.ts'],
+    command: 'docker',
+    args: [
+      'run', '--rm', '-i',
+      '--memory=256m', '--cpus=0.5',
+      '--cap-drop=ALL',
+      '--read-only',
+      '--tmpfs', '/tmp',
+      '-v', `${workspacePath}:/workspace:ro`,
+      'mcp-sandbox',
+    ],
   });
   const client = new Client({ name: 'mcp-chat-client', version: '1.0.0' });
   await client.connect(transport);
 
   const { tools } = await client.listTools();
-  console.log(`\n✅ Connected! Loaded tools: ${tools.map((t) => t.name).join(', ')}`);
+  const availableTools: ToolSummary[] = tools.map((t) => ({
+    name: t.name,
+    ...(t.description !== undefined ? { description: t.description } : {}),
+    ...(t.inputSchema !== undefined ? { inputSchema: t.inputSchema } : {}),
+  }));
+  console.log(`\n✅ Connected (sandbox + Error Doctor mode=${mode})! Loaded tools: ${tools.map((t) => t.name).join(', ')}`);
 
   // 2. Convert MCP tool definitions into Gemini functionDeclarations
   const functionDeclarations = tools.map((t) => ({
@@ -54,17 +74,23 @@ async function main() {
       continue;
     }
 
-    // 4. Execute the tool call on the live MCP server
+    // 4. Execute the tool call on the live sandboxed MCP server via Error Doctor
     console.log(`   🔧 Calling tool: ${call.name}(${JSON.stringify(call.args)})`);
-    const toolResult = await client.callTool({
-      name: call.name!,
-      arguments: (call.args as Record<string, any>) || {},
-    });
+    const diag = await callToolWithDoctor(
+      client,
+      call.name!,
+      (call.args as Record<string, unknown>) || {},
+      availableTools,
+      mode
+    );
 
-    const resultText =
-      Array.isArray(toolResult.content) && toolResult.content[0]?.type === 'text'
-        ? toolResult.content[0].text
-        : JSON.stringify(toolResult);
+    if (diag.rewritten) {
+      console.log(`\n🩺 [Error Doctor intercepted failure in ${diag.latencyMs}ms]`);
+      console.log(`   Before: ${diag.rawText}`);
+      console.log(`   After : ${diag.diagnosedText}\n`);
+    }
+
+    const resultText = diag.diagnosedText;
 
     // 5. Send tool result back to Gemini, preserving the original model content (and thought_signature)
     const modelContent = firstTurn.candidates?.[0]?.content;
