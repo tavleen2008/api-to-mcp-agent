@@ -77,5 +77,7 @@ Respond ONLY with valid JSON in this exact shape (no markdown fences):
   return parsed;
 }
 
-// Direct test run: Frankfurter (free currency exchange rate API, no key needed)
-generateMcpServer('https://api.frankfurter.app/openapi.json').catch(console.error);
+
+if (process.argv[1]?.endsWith('codegen.ts')) {
+  generateMcpServer('https://api.frankfurter.app/openapi.json').catch(console.error);
+}

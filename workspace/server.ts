@@ -6,56 +6,43 @@ serveStdio(() => {
   const server = new McpServer({ name: 'generated-mcp', version: '1.0.0' });
 
   server.registerTool(
-    'get_latest_rates',
+    'find_pet_by_id',
     {
-      description: 'Get the latest foreign exchange reference rates',
+      description: 'Find pet by ID',
       inputSchema: z.object({
-        base: z.string().optional().describe('Base currency (e.g., USD)'),
-        symbols: z.string().optional().describe('Comma-separated list of symbols to restrict rates to (e.g., USD,JPY)')
+        petId: z.number().describe('ID of pet to return'),
       }),
     },
     async (args) => {
-      const params = new URLSearchParams();
-      if (args.base) params.append('base', args.base);
-      if (args.symbols) params.append('symbols', args.symbols);
-      const query = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`https://api.frankfurter.dev/v1/latest${query}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetch(`https://petstore.swagger.io/v2/pet/${args.petId}`);
       const data = await res.json();
       return { content: [{ type: 'text', text: JSON.stringify(data) }] };
     }
   );
 
   server.registerTool(
-    'get_historical_rates',
+    'get_user_by_name',
     {
-      description: 'Get foreign exchange reference rates for a past date',
+      description: 'Get user by user name',
       inputSchema: z.object({
-        date: z.string().describe('The date for the historical rates in YYYY-MM-DD format'),
-        base: z.string().optional().describe('Base currency (e.g., USD)'),
-        symbols: z.string().optional().describe('Comma-separated list of symbols to restrict rates to')
+        username: z.string().describe('The name that needs to be fetched. Use user1 for testing.'),
       }),
     },
     async (args) => {
-      const params = new URLSearchParams();
-      if (args.base) params.append('base', args.base);
-      if (args.symbols) params.append('symbols', args.symbols);
-      const query = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`https://api.frankfurter.dev/v1/${args.date}${query}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetch(`https://petstore.swagger.io/v2/user/${args.username}`);
       const data = await res.json();
       return { content: [{ type: 'text', text: JSON.stringify(data) }] };
     }
   );
 
   server.registerTool(
-    'get_currencies',
+    'get_store_inventory',
     {
-      description: 'Get available currencies supported by the Frankfurter API',
+      description: 'Returns pet inventories by status',
       inputSchema: z.object({}),
     },
     async () => {
-      const res = await fetch('https://api.frankfurter.dev/v1/currencies');
+      const res = await fetch('https://petstore.swagger.io/v2/store/inventory');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       return { content: [{ type: 'text', text: JSON.stringify(data) }] };

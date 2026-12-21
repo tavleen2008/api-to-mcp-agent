@@ -24,9 +24,14 @@ export async function ingestOpenApi(specUrl: string): Promise<IngestedSpec> {
   const spec = (await res.json()) as any;
 
   // Base URL nikalna (OpenAPI 3.x servers[] ya Swagger 2.0 host/basePath)
-  const baseUrl =
+  let baseUrl =
     spec.servers?.[0]?.url ||
     (spec.host ? `https://${spec.host}${spec.basePath || ''}` : '');
+
+  // Resolve relative base URLs like "/api/v3" against the spec URL's origin
+  if (baseUrl.startsWith('/')) {
+    baseUrl = new URL(baseUrl, specUrl).toString().replace(/\/$/, '');
+  }
 
   const endpoints: SimplifiedEndpoint[] = [];
 

@@ -4,6 +4,8 @@ import { GoogleGenAI } from '@google/genai';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { initDb, logStep } from './db.js';
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
@@ -19,9 +21,19 @@ interface ToolTestResult {
 }
 
 async function testServer(smokeTests: Record<string, any>): Promise<ToolTestResult[]> {
+  const workspacePath = path.resolve('./workspace');
+
   const transport = new StdioClientTransport({
-    command: 'npx',
-    args: ['tsx', './workspace/server.ts'],
+    command: 'docker',
+    args: [
+      'run', '--rm', '-i',
+      '--memory=256m', '--cpus=0.5',
+      '--cap-drop=ALL',
+      '--read-only',
+      '--tmpfs', '/tmp',
+      '-v', `${workspacePath}:/workspace:ro`,
+      'mcp-sandbox',
+    ],
   });
 
   const client = new Client({ name: 'mcp-tester', version: '1.0.0' });
@@ -67,12 +79,14 @@ async function testServer(smokeTests: Record<string, any>): Promise<ToolTestResu
   return results;
 }
 
-export async function runWithRepair(maxRetries = 3) {
+export async function runWithRepair(maxRetries = 3, specUrl = 'unknown') {
+  await initDb();
   let code = await readFile('./workspace/server.ts', 'utf-8');
   const smokeTests = JSON.parse(await readFile('./workspace/smoke_tests.json', 'utf-8'));
 
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     console.log(`\n--- Test Attempt ${attempt} ---`);
+    const testStart = Date.now();
     const results = await testServer(smokeTests);
 
     for (const r of results) {
@@ -80,6 +94,16 @@ export async function runWithRepair(maxRetries = 3) {
     }
 
     const failures = results.filter((r) => !r.ok);
+    await logStep({
+      specUrl,
+      step: 'docker_test',
+      status: failures.length === 0 ? 'ok' : 'fail',
+      attempt,
+      durationMs: Date.now() - testStart,
+      ...(failures.length
+        ? { errorMsg: failures.map((f) => `${f.tool}: ${f.error}`).join(' | ') }
+        : {}),
+    });
     if (failures.length === 0) {
       console.log(`\n🎉 All ${results.length} tools passed on attempt ${attempt}!`);
       return { passed: true, attempts: attempt, results };
@@ -112,10 +136,21 @@ Respond ONLY with valid JSON:
 }
 `;
 
+    const repairStart = Date.now();
     const response = await ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: { responseMimeType: 'application/json' },
+    });
+
+    await logStep({
+      specUrl,
+      step: 'repair',
+      status: 'ok',
+      attempt,
+      durationMs: Date.now() - repairStart,
+      inputTokens: response.usageMetadata?.promptTokenCount ?? 0,
+      outputTokens: response.usageMetadata?.candidatesTokenCount ?? 0,
     });
 
     const parsed = JSON.parse(response.text || '{}');
@@ -127,4 +162,7 @@ Respond ONLY with valid JSON:
   }
 }
 
-runWithRepair(3).catch(console.error);
+
+if (process.argv[1]?.endsWith('repair.ts')) {
+  runWithRepair(3).catch(console.error);
+}
