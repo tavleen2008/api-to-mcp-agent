@@ -1,0 +1,42 @@
+[
+  {
+    "scenario": "auth_expired_repos",
+    "category": "auth_expired",
+    "rawRecovered": true,
+    "rawSteps": 3,
+    "doctorRecovered": true,
+    "doctorSteps": 3,
+    "doctorTokens": 366,
+    "doctorLatencyMs": 2628
+  },
+  {
+    "scenario": "rate_limit_weather",
+    "category": "rate_limit",
+    "rawRecovered": true,
+    "rawSteps": 3,
+    "doctorRecovered": true,
+    "doctorSteps": 3,
+    "doctorTokens": 456,
+    "doctorLatencyMs": 1040
+  },
+  {
+    "scenario": "bad_id_petstore",
+    "category": "bad_id",
+    "rawRecovered": true,
+    "rawSteps": 2,
+    "doctorRecovered": true,
+    "doctorSteps": 2,
+    "doctorTokens": 0,
+    "doctorLatencyMs": 0
+  },
+  {
+    "scenario": "bad_date_format",
+    "category": "bad_format",
+    "rawRecovered": true,
+    "rawSteps": 1,
+    "doctorRecovered": true,
+    "doctorSteps": 1,
+    "doctorTokens": 0,
+    "doctorLatencyMs": 0
+  }
+]
