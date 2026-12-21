@@ -1,4 +1,4 @@
-// src/ingest.ts
+
 export interface SimplifiedEndpoint {
   method: 'GET';
   path: string;

@@ -1,0 +1,11 @@
+{
+  "get_latest_rates": {
+    "base": "USD",
+    "symbols": "EUR,GBP"
+  },
+  "get_historical_rates": {
+    "date": "2023-01-01",
+    "base": "USD"
+  },
+  "get_currencies": {}
+}

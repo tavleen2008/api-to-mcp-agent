@@ -1,4 +1,4 @@
-// src/codegen.ts
+
 import 'dotenv/config';
 import { GoogleGenAI } from '@google/genai';
 import { writeFile } from 'node:fs/promises';
