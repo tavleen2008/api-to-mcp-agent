@@ -3,19 +3,22 @@ import { GoogleGenAI } from '@google/genai';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function generateWithRetry(
   params: Parameters<typeof ai.models.generateContent>[0],
   retries = 4
 ) {
   for (let i = 0; i < retries; i++) {
     try {
+      await sleep(4500); // stay under 15 RPM Free Tier limit
       return await ai.models.generateContent(params);
     } catch (err: any) {
-      const isTransient = err?.status === 503 || err?.status === 429;
-      if (!isTransient || i === retries - 1) throw err;
-      const waitMs = 1500 * Math.pow(2, i);
-      console.log(`  ⏳ [Doctor] Gemini ${err.status}, retrying in ${waitMs / 1000}s...`);
-      await new Promise((r) => setTimeout(r, waitMs));
+      const status = err?.status;
+      if ((status !== 503 && status !== 429) || i === retries - 1) throw err;
+      const waitMs = status === 429 ? 60_000 : 2000 * Math.pow(2, i);
+      console.log(`  ⏳ [Doctor] Gemini ${status}, retrying in ${waitMs / 1000}s...`);
+      await sleep(waitMs);
     }
   }
   throw new Error('Unreachable');

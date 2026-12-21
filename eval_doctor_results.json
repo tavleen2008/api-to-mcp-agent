@@ -1,26 +1,26 @@
 [
   {
-    "scenario": "auth_expired_repos",
+    "scenario": "auth_expired_cli_trap",
     "category": "auth_expired",
     "rawRecovered": true,
     "rawSteps": 3,
     "doctorRecovered": true,
     "doctorSteps": 3,
-    "doctorTokens": 366,
-    "doctorLatencyMs": 2628
+    "doctorTokens": 741,
+    "doctorLatencyMs": 5498
   },
   {
-    "scenario": "rate_limit_weather",
+    "scenario": "rate_limit_backoff",
     "category": "rate_limit",
     "rawRecovered": true,
     "rawSteps": 3,
     "doctorRecovered": true,
     "doctorSteps": 3,
-    "doctorTokens": 456,
-    "doctorLatencyMs": 1040
+    "doctorTokens": 791,
+    "doctorLatencyMs": 6496
   },
   {
-    "scenario": "bad_id_petstore",
+    "scenario": "opaque_id_lookup",
     "category": "bad_id",
     "rawRecovered": true,
     "rawSteps": 2,
@@ -30,13 +30,13 @@
     "doctorLatencyMs": 0
   },
   {
-    "scenario": "bad_date_format",
+    "scenario": "hidden_filter_enum",
     "category": "bad_format",
-    "rawRecovered": true,
-    "rawSteps": 1,
-    "doctorRecovered": true,
-    "doctorSteps": 1,
-    "doctorTokens": 0,
-    "doctorLatencyMs": 0
+    "rawRecovered": false,
+    "rawSteps": 2,
+    "doctorRecovered": false,
+    "doctorSteps": 2,
+    "doctorTokens": 719,
+    "doctorLatencyMs": 8042
   }
 ]

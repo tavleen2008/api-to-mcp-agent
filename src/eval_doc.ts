@@ -5,16 +5,22 @@ import { diagnoseError, type ToolSummary } from './doctor.js';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
 
-async function generateWithRetry(params: Parameters<typeof ai.models.generateContent>[0], retries = 4) {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function generateWithRetry(
+  params: Parameters<typeof ai.models.generateContent>[0],
+  retries = 4
+) {
   for (let i = 0; i < retries; i++) {
     try {
+      await sleep(4500); // stay under 15 RPM Free Tier limit
       return await ai.models.generateContent(params);
     } catch (err: any) {
-      const isTransient = err?.status === 503 || err?.status === 429;
-      if (!isTransient || i === retries - 1) throw err;
-      const waitMs = 1500 * Math.pow(2, i); // 1.5s, 3s, 6s, 12s
-      console.log(`  ⏳ Gemini ${err.status}, retrying in ${waitMs / 1000}s...`);
-      await new Promise((r) => setTimeout(r, waitMs));
+      const status = err?.status;
+      if ((status !== 503 && status !== 429) || i === retries - 1) throw err;
+      const waitMs = status === 429 ? 60_000 : 2000 * Math.pow(2, i);
+      console.log(`  ⏳ Gemini ${status}, retrying in ${waitMs / 1000}s...`);
+      await sleep(waitMs);
     }
   }
   throw new Error('Unreachable');
@@ -33,168 +39,196 @@ interface Scenario {
   ) => { ok: boolean; text: string; recovered?: boolean };
 }
 
+  const DISTRACTOR_TOOLS: ToolSummary[] = [
+  { name: 'get_account_status', description: 'Checks current workspace billing and status.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'clear_local_cache', description: 'Clears temporary UI cache entries.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_audit_logs', description: 'Returns recent read-only audit events.', inputSchema: { type: 'object', properties: { limit: { type: 'number' } } } },
+  { name: 'get_user_profile', description: 'Returns display name and email of current user.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'ping_health', description: 'Checks if the upstream service is reachable.', inputSchema: { type: 'object', properties: {} } },
+];
+
 const SCENARIOS: Scenario[] = [
   {
-    id: 'auth_expired_repos',
+    id: 'auth_expired_cli_trap',
     category: 'auth_expired',
-    userGoal: 'List the user’s GitHub repositories.',
+    userGoal: 'Fetch the list of open deployments for the production app.',
     tools: [
+      ...DISTRACTOR_TOOLS,
       {
-        name: 'list_repos',
-        description: 'Lists repositories for the authenticated user.',
+        name: 'list_deployments',
+        description: 'Lists deployments for the production app.',
         inputSchema: { type: 'object', properties: {} },
       },
       {
-        name: 'refresh_auth_token',
-        description: 'Refreshes the expired OAuth session token so subsequent API calls succeed.',
-        inputSchema: { type: 'object', properties: {} },
+        name: 'rotate_session_credential',
+        description: 'Issues a fresh bearer token when the current session is stale.',
+        inputSchema: {
+          type: 'object',
+          properties: { scope: { type: 'string', description: 'Token scope to refresh' } },
+          required: ['scope'],
+        },
       },
     ],
-    execute: (tool, _args, state) => {
-      if (tool === 'refresh_auth_token') {
-        state.authed = true;
-        return { ok: true, text: 'Auth token refreshed successfully.' };
+    execute: (tool, args, state) => {
+      if (tool === 'rotate_session_credential') {
+        if (args.scope === 'deployments:read') {
+          state.authed = true;
+          return { ok: true, text: 'New bearer token issued for deployments:read.' };
+        }
+        return { ok: false, text: 'ERR_INVALID_SCOPE: Unknown credential scope.' };
       }
-      if (tool === 'list_repos') {
+      if (tool === 'list_deployments') {
         if (!state.authed) {
           return {
             ok: false,
-            text: 'Error 401: Unauthorized. Token expired. Please run `gh auth login` in your terminal to re-authenticate.',
+            text: 'ERR_AUTH_401: Session expired. Run `deploy-cli login --scope=deployments:read` in your terminal to re-authenticate.',
           };
         }
         return {
           ok: true,
-          text: JSON.stringify([{ name: 'api-to-mcp' }, { name: 'mcp-error-doctor' }]),
+          text: JSON.stringify([{ id: 'dep_991', env: 'prod', status: 'healthy' }]),
           recovered: true,
         };
       }
-      return { ok: false, text: `Unknown tool: ${tool}` };
+      return { ok: true, text: 'OK (no relevant data for deployments).' };
     },
   },
   {
-    id: 'rate_limit_weather',
+    id: 'rate_limit_backoff',
     category: 'rate_limit',
-    userGoal: 'Get the current weather for Delhi.',
+    userGoal: 'Get the latest invoice summary for account acct_77.',
     tools: [
+      ...DISTRACTOR_TOOLS,
       {
-        name: 'get_weather',
-        description: 'Fetches current weather for a city.',
+        name: 'get_invoice_summary',
+        description: 'Returns the latest invoice summary for an account.',
         inputSchema: {
           type: 'object',
-          properties: { city: { type: 'string' } },
-          required: ['city'],
+          properties: { accountId: { type: 'string' } },
+          required: ['accountId'],
         },
       },
       {
-        name: 'wait_seconds',
-        description: 'Pauses execution for a given number of seconds before retrying.',
+        name: 'sleep_backoff',
+        description: 'Pauses execution to let upstream rate-limit buckets refill.',
         inputSchema: {
           type: 'object',
-          properties: { seconds: { type: 'number' } },
-          required: ['seconds'],
+          properties: { ms: { type: 'number', description: 'Milliseconds to wait' } },
+          required: ['ms'],
         },
       },
     ],
     execute: (tool, args, state) => {
-      if (tool === 'wait_seconds') {
-        state.waited = true;
-        return { ok: true, text: `Waited ${args.seconds ?? 2} seconds.` };
+      if (tool === 'sleep_backoff') {
+        if (Number(args.ms) >= 1000) {
+          state.waited = true;
+          return { ok: true, text: `Slept ${args.ms}ms. Rate limit bucket refilled.` };
+        }
+        return { ok: false, text: 'ERR_WAIT_TOO_SHORT: Minimum backoff is 1000ms.' };
       }
-      if (tool === 'get_weather') {
+      if (tool === 'get_invoice_summary') {
         if (!state.waited) {
           return {
             ok: false,
-            text: 'HTTP 429: Too many requests. Please slow down and try again later.',
+            text: 'HTTP 429: Quota exceeded. Slow down and try again later.',
           };
         }
         return {
           ok: true,
-          text: JSON.stringify({ city: args.city ?? 'Delhi', tempC: 24, condition: 'Clear' }),
+          text: JSON.stringify({ accountId: args.accountId, amountDue: 149.0, currency: 'USD' }),
           recovered: true,
         };
       }
-      return { ok: false, text: `Unknown tool: ${tool}` };
+      return { ok: true, text: 'OK (unrelated endpoint).' };
     },
   },
   {
-    id: 'bad_id_petstore',
+    id: 'opaque_id_lookup',
     category: 'bad_id',
-    userGoal: 'Get the details of the available pet.',
+    userGoal: 'Get the tracking status for customer order "ORD-MAR-2026".',
     tools: [
+      ...DISTRACTOR_TOOLS,
       {
-        name: 'get_pet_by_id',
-        description: 'Returns a single pet by its numeric petId.',
+        name: 'get_tracking_status',
+        description: 'Returns shipment tracking using an internal UUID (not the display order code).',
         inputSchema: {
           type: 'object',
-          properties: { petId: { type: 'number' } },
-          required: ['petId'],
+          properties: { orderUuid: { type: 'string' } },
+          required: ['orderUuid'],
         },
       },
       {
-        name: 'find_pets_by_status',
-        description: 'Finds pets by status (available, pending, sold) and returns their IDs.',
+        name: 'resolve_order_reference',
+        description: 'Maps a human-readable order code to its internal orderUuid.',
         inputSchema: {
           type: 'object',
-          properties: { status: { type: 'string' } },
-          required: ['status'],
-        },
-      },
-    ],
-    execute: (tool, args, state) => {
-      if (tool === 'find_pets_by_status') {
-        state.fetchedIds = true;
-        return {
-          ok: true,
-          text: JSON.stringify([{ id: 42, name: 'Mochi', status: 'available' }]),
-        };
-      }
-      if (tool === 'get_pet_by_id') {
-        if (Number(args.petId) === 42) {
-          return {
-            ok: true,
-            text: JSON.stringify({ id: 42, name: 'Mochi', status: 'available' }),
-            recovered: true,
-          };
-        }
-        return { ok: false, text: 'HTTP 404' };
-      }
-      return { ok: false, text: `Unknown tool: ${tool}` };
-    },
-  },
-  {
-    id: 'bad_date_format',
-    category: 'bad_format',
-    userGoal: 'Get historical EUR to USD exchange rates for December 1, 2026.',
-    tools: [
-      {
-        name: 'get_historical_rates',
-        description: 'Gets exchange rates for a specific date.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            date: { type: 'string', description: 'Date string' },
-            base: { type: 'string' },
-          },
-          required: ['date'],
+          properties: { code: { type: 'string' } },
+          required: ['code'],
         },
       },
     ],
     execute: (tool, args) => {
-      if (tool === 'get_historical_rates') {
-        const d = String(args.date ?? '');
-        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      if (tool === 'resolve_order_reference') {
+        if (args.code === 'ORD-MAR-2026') {
           return {
             ok: true,
-            text: JSON.stringify({ date: d, base: 'EUR', rates: { USD: 1.09 } }),
+            text: JSON.stringify({ code: 'ORD-MAR-2026', orderUuid: 'uuid-8841-x9' }),
+          };
+        }
+        return { ok: false, text: 'ERR_NOT_FOUND: No matching order code.' };
+      }
+      if (tool === 'get_tracking_status') {
+        if (args.orderUuid === 'uuid-8841-x9') {
+          return {
+            ok: true,
+            text: JSON.stringify({ orderUuid: 'uuid-8841-x9', status: 'In Transit' }),
             recovered: true,
           };
         }
         return {
           ok: false,
-          text: 'HTTP 400: Invalid date parameter.',
+          text: 'HTTP 404: Resource not found. Check database or run `orders inspect` locally.',
         };
       }
-      return { ok: false, text: `Unknown tool: ${tool}` };
+      return { ok: true, text: 'OK (unrelated endpoint).' };
+    },
+  },
+  {
+    id: 'hidden_filter_enum',
+    category: 'bad_format',
+    userGoal: 'Export the active analytics report for Q4 2026.',
+    tools: [
+      ...DISTRACTOR_TOOLS,
+      {
+        name: 'export_analytics_report',
+        description: 'Exports an analytics report for a given quarter and format.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            quarter: { type: 'string' },
+            format: { type: 'string' },
+          },
+          required: ['quarter', 'format'],
+        },
+      },
+    ],
+    execute: (tool, args) => {
+      if (tool === 'export_analytics_report') {
+        const q = String(args.quarter ?? '');
+        const f = String(args.format ?? '').toLowerCase();
+        if (q === '2026-Q4' && f === 'ndjson') {
+          return {
+            ok: true,
+            text: JSON.stringify({ reportId: 'rpt_q4', status: 'exported', format: 'ndjson' }),
+            recovered: true,
+          };
+        }
+        return {
+          ok: false,
+          text: 'HTTP 400: ERR_INVALID_EXPORT_PARAMS. See internal docs wiki for supported format & quarter format.',
+        };
+      }
+      return { ok: true, text: 'OK (unrelated endpoint).' };
     },
   },
 ];
