@@ -3,6 +3,7 @@ import 'dotenv/config';
 import { GoogleGenAI } from '@google/genai';
 import { writeFile } from 'node:fs/promises';
 import { ingestOpenApi } from './ingest.js';
+import { ensureEgressProxy } from './repair.js';
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
@@ -11,9 +12,17 @@ if (!apiKey) {
 const ai = new GoogleGenAI({ apiKey });
 
 export async function generateMcpServer(specUrl: string) {
-  console.log(`1. Reading OpenAPI spec: ${specUrl}`);
+  console.log('1. Reading OpenAPI spec:', specUrl);
   const spec = await ingestOpenApi(specUrl);
   console.log(`   Found ${spec.endpoints.length} GET endpoints for "${spec.title}"`);
+
+  const targetHost = new URL(spec.baseUrl || specUrl).hostname;
+  const allowedHost =
+    targetHost === 'api.frankfurter.app'
+      ? 'api.frankfurter.app,api.frankfurter.dev'
+      : targetHost;
+  await writeFile('./workspace/allowed_host.txt', allowedHost, 'utf-8');
+  await ensureEgressProxy(allowedHost);
 
   const prompt = `
 You are an expert TypeScript developer building an MCP server using @modelcontextprotocol/server v2 and zod/v4.

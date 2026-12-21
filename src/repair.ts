@@ -4,8 +4,38 @@ import { GoogleGenAI } from '@google/genai';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { readFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { initDb, logStep } from './db.js';
+
+const execFileAsync = promisify(execFile);
+
+export async function ensureEgressProxy(allowedHost: string) {
+  let currentAllowed = '';
+  let isRunning = false;
+  try {
+    const { stdout } = await execFileAsync('docker', [
+      'inspect',
+      '-f',
+      '{{.State.Running}}|{{range .Config.Env}}{{println .}}{{end}}',
+      'egress-proxy',
+    ]);
+    const [runningStr, ...envLines] = stdout.split(/\r?\n/);
+    isRunning = runningStr?.trim() === 'true';
+    const match = envLines.find((l) => l.startsWith('ALLOWED_HOST='));
+    currentAllowed = match ? match.slice('ALLOWED_HOST='.length).trim() : '';
+  } catch {
+    isRunning = false;
+  }
+
+  if (isRunning && currentAllowed === allowedHost) return;
+
+  console.log(`🔒 Updating egress-proxy allowlist: ALLOWED_HOST=${allowedHost}`);
+  await execFileAsync('docker', ['compose', 'up', '-d', '--force-recreate', 'egress-proxy'], {
+    env: { ...process.env, ALLOWED_HOST: allowedHost },
+  });
+}
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
@@ -31,6 +61,9 @@ async function testServer(smokeTests: Record<string, any>): Promise<ToolTestResu
       '--cap-drop=ALL',
       '--read-only',
       '--tmpfs', '/tmp',
+      '--network', 'sandbox-internal',
+      '-e', 'HTTP_PROXY=http://egress-proxy:3128',
+      '-e', 'HTTPS_PROXY=http://egress-proxy:3128',
       '-v', `${workspacePath}:/workspace:ro`,
       'mcp-sandbox',
     ],
@@ -81,6 +114,18 @@ async function testServer(smokeTests: Record<string, any>): Promise<ToolTestResu
 
 export async function runWithRepair(maxRetries = 3, specUrl = 'unknown') {
   await initDb();
+  let allowedHost = 'api.frankfurter.app,api.frankfurter.dev';
+  try {
+    const saved = (await readFile('./workspace/allowed_host.txt', 'utf-8')).trim();
+    if (saved) allowedHost = saved;
+  } catch {
+    try {
+      allowedHost = new URL(specUrl).hostname;
+    } catch {
+      // keep default
+    }
+  }
+  await ensureEgressProxy(allowedHost);
   let code = await readFile('./workspace/server.ts', 'utf-8');
   const smokeTests = JSON.parse(await readFile('./workspace/smoke_tests.json', 'utf-8'));
 

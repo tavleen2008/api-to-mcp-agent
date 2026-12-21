@@ -1,0 +1,44 @@
+services:
+  egress-proxy:
+    image: node:22-alpine
+    container_name: egress-proxy
+    command: ["node", "/proxy/egress-proxy.mjs"]
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      - ALLOWED_HOST=${ALLOWED_HOST:-api.frankfurter.app,api.frankfurter.dev}
+    volumes:
+      - ./sandbox/egress-proxy.mjs:/proxy/egress-proxy.mjs:ro
+    networks:
+      - sandbox-internal
+      - internet
+
+  mcp-sandbox:
+    build: ./sandbox
+    image: mcp-sandbox
+    container_name: mcp-sandbox
+    entrypoint: ["sleep", "infinity"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    env_file: [] # zero host secrets (never pass GEMINI_API_KEY or DATABASE_URL)
+    environment:
+      - HTTPS_PROXY=http://egress-proxy:3128
+      - HTTP_PROXY=http://egress-proxy:3128
+      - NO_PROXY=localhost,127.0.0.1
+    volumes:
+      - ./workspace:/workspace:ro
+    networks:
+      - sandbox-internal
+    depends_on:
+      - egress-proxy
+
+networks:
+  sandbox-internal:
+    name: sandbox-internal
+    internal: true # blocks all direct outbound traffic
+  internet:
+
