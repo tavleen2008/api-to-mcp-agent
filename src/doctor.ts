@@ -36,7 +36,7 @@ const HUMAN_STEP_PATTERNS: RegExp[] = [
   /contact\s+(a\s+)?(developer|admin|support)[^.]*\.?/gi,
 ];
 
-/** Paper's zero-LLM baseline: strips misleading human-centric instructions (0ms, $0). */
+
 export function stripHumanInstructions(rawError: string): string {
   let cleaned = rawError;
   for (const re of HUMAN_STEP_PATTERNS) {
@@ -61,9 +61,7 @@ export interface DiagnosisResult {
   outputTokens: number;
 }
 
-/**
- * Checks if a tool response looks like an error (MCP isError flag OR common HTTP/API failure text).
- */
+
 export function looksLikeError(result: any): boolean {
   if (result?.isError) return true;
   const text = extractText(result).toLowerCase();
