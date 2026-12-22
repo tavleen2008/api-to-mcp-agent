@@ -60,71 +60,53 @@ async function main() {
     const question = await rl.question('You: ');
     if (question.trim().toLowerCase() === 'exit') break;
 
-    // 3. Ask Gemini with the MCP tools attached
-    const firstTurn = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
-      contents: [{ role: 'user', parts: [{ text: question }] }],
-      config: {
-        tools: [{ functionDeclarations }],
-      },
-    });
+    // 3. Let the model call tools until it answers, so it can act on recovery hints
+    const contents: any[] = [{ role: 'user', parts: [{ text: question }] }];
+    const MAX_STEPS = 6;
+    let answered = false;
 
-    const call = firstTurn.functionCalls?.[0];
+    for (let step = 1; step <= MAX_STEPS; step++) {
+      const turn = await ai.models.generateContent({
+        model: 'gemini-3.5-flash-lite',
+        contents,
+        config: { tools: [{ functionDeclarations }] },
+      });
 
-    if (!call) {
-      // Gemini answered directly without needing a tool
-      console.log(`\nAI: ${firstTurn.text}\n`);
-      continue;
+      const calls = turn.functionCalls ?? [];
+      if (calls.length === 0) {
+        console.log(`\nAI: ${turn.text}\n`);
+        answered = true;
+        break;
+      }
+
+      // Keep the model turn as is (it carries thought_signature)
+      contents.push(turn.candidates![0]!.content);
+
+      const parts: any[] = [];
+      for (const call of calls) {
+        console.log(`   [step ${step}] ${call.name}(${JSON.stringify(call.args)})`);
+        let result: string;
+        try {
+          const diag = await callToolWithDoctor(
+            client,
+            call.name!,
+            (call.args as Record<string, unknown>) ?? {},
+            availableTools,
+            mode
+          );
+          if (diag.rewritten) console.log(`   [doctor] ${diag.diagnosedText}`);
+          result = diag.diagnosedText;
+        } catch (err) {
+          result = `Tool call failed: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        parts.push({
+          functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name!, response: { result } },
+        });
+      }
+      contents.push({ role: 'user', parts });
     }
 
-    // 4. Execute the tool call on the live sandboxed MCP server via Error Doctor
-    console.log(`   🔧 Calling tool: ${call.name}(${JSON.stringify(call.args)})`);
-    const diag = await callToolWithDoctor(
-      client,
-      call.name!,
-      (call.args as Record<string, unknown>) || {},
-      availableTools,
-      mode
-    );
-
-    if (diag.rewritten) {
-      console.log(`\n🩺 [Error Doctor intercepted failure in ${diag.latencyMs}ms]`);
-      console.log(`   Before: ${diag.rawText}`);
-      console.log(`   After : ${diag.diagnosedText}\n`);
-    }
-
-    const resultText = diag.diagnosedText;
-
-    // 5. Send tool result back to Gemini, preserving the original model content (and thought_signature)
-    const modelContent = firstTurn.candidates?.[0]?.content;
-    if (!modelContent) {
-      console.log('\nAI: (No model content returned for tool call.)\n');
-      continue;
-    }
-
-    const finalTurn = await ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
-      contents: [
-        { role: 'user', parts: [{ text: question }] },
-        modelContent,
-        {
-          role: 'user',
-          parts: [
-            {
-              functionResponse: {
-                name: call.name!,
-                response: { result: resultText },
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        tools: [{ functionDeclarations }],
-      },
-    });
-
-    console.log(`\nAI: ${finalTurn.text}\n`);
+    if (!answered) console.log(`\nStopped after ${MAX_STEPS} tool steps without an answer.\n`);
   }
 
   rl.close();

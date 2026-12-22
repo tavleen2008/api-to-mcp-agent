@@ -1,0 +1,71 @@
+diff --git a/src/codegen.ts b/src/codegen.ts
+index 313c490..4216dfb 100644
+--- a/src/codegen.ts
++++ b/src/codegen.ts
+@@ -1,6 +1,7 @@
+ 
+ import 'dotenv/config';
+ import { GoogleGenAI } from '@google/genai';
++import { withRetry } from './retry.js';
+ import { writeFile } from 'node:fs/promises';
+ import { ingestOpenApi } from './ingest.js';
+ import { ensureEgressProxy } from './repair.js';
+@@ -67,11 +68,11 @@ Respond ONLY with valid JSON in this exact shape (no markdown fences):
+ `;
+ 
+   console.log('2. Asking Gemini to generate MCP server code...');
+-  const response = await ai.models.generateContent({
++  const response = await withRetry(() => ai.models.generateContent({
+     model: 'gemini-3.5-flash-lite',
+     contents: prompt,
+     config: { responseMimeType: 'application/json' },
+-  });
++  }));
+ 
+   const parsed = JSON.parse(response.text || '{}');
+ 
+diff --git a/src/repair.ts b/src/repair.ts
+index d7bece5..6e480e9 100644
+--- a/src/repair.ts
++++ b/src/repair.ts
+@@ -1,6 +1,7 @@
+ 
+ import 'dotenv/config';
+ import { GoogleGenAI } from '@google/genai';
++import { withRetry } from './retry.js';
+ import { Client } from '@modelcontextprotocol/client';
+ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+ import { readFile, writeFile } from 'node:fs/promises';
+@@ -182,11 +183,11 @@ Respond ONLY with valid JSON:
+ `;
+ 
+     const repairStart = Date.now();
+-    const response = await ai.models.generateContent({
++    const response = await withRetry(() => ai.models.generateContent({
+       model: 'gemini-3.5-flash-lite',
+       contents: prompt,
+       config: { responseMimeType: 'application/json' },
+-    });
++    }));
+ 
+     await logStep({
+       specUrl,
+diff --git a/src/retry.ts b/src/retry.ts
+new file mode 100644
+index 0000000..be05a0e
+--- /dev/null
++++ b/src/retry.ts
+@@ -0,0 +1,13 @@
++// Retry Gemini calls on temporary errors (rate limit or overloaded model).
++export async function withRetry<T>(call: () => Promise<T>, tries = 5): Promise<T> {
++  for (let i = 1; ; i++) {
++    try {
++      return await call();
++    } catch (err: any) {
++      if ((err?.status !== 429 && err?.status !== 503) || i >= tries) throw err;
++      const waitMs = err.status === 429 ? 60_000 : 5000 * 2 ** (i - 1);
++      console.log(`  Gemini ${err.status}, retrying in ${waitMs / 1000}s...`);
++      await new Promise((r) => setTimeout(r, waitMs));
++    }
++  }
++}

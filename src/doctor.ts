@@ -45,12 +45,6 @@ export function stripHumanInstructions(rawError: string): string {
   return cleaned.replace(/\s{2,}/g, ' ').trim() || rawError;
 }
 
-/** Optional server-specific rules for undocumented enums/formats the schema omits. */
-export const KNOWN_SERVER_RULES: Record<string, string> = {
-  export_analytics_report:
-    'Use quarter format "YYYY-Q#" (e.g., "2026-Q4") and format="ndjson".',
-};
-
 export interface ToolSummary {
   name: string;
   description?: string;
@@ -118,16 +112,12 @@ export async function diagnoseError(
     inputSchema: t.inputSchema ?? {},
   }));
 
-  const ruleHint = KNOWN_SERVER_RULES[failedTool]
-    ? `\n- Known server rule for ${failedTool}: ${KNOWN_SERVER_RULES[failedTool]}`
-    : '';
-
   const prompt = `You are "MCP Error Doctor", a middleware proxy between a chat-based AI agent (which has NO terminal/shell access) and an MCP server.
 
 A tool call just failed:
 - Failed tool: ${failedTool}
 - Arguments passed: ${JSON.stringify(failedArgs)}
-- Raw error message: ${rawError}${ruleHint}
+- Raw error message: ${rawError}
 
 Available MCP tools on this server:
 ${JSON.stringify(toolCatalog, null, 2)}

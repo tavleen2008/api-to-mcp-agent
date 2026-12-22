@@ -1,6 +1,7 @@
 
 import 'dotenv/config';
 import { GoogleGenAI } from '@google/genai';
+import { withRetry } from './retry.js';
 import { writeFile } from 'node:fs/promises';
 import { ingestOpenApi } from './ingest.js';
 import { ensureEgressProxy } from './repair.js';
@@ -67,11 +68,11 @@ Respond ONLY with valid JSON in this exact shape (no markdown fences):
 `;
 
   console.log('2. Asking Gemini to generate MCP server code...');
-  const response = await ai.models.generateContent({
+  const response = await withRetry(() => ai.models.generateContent({
     model: 'gemini-3.5-flash-lite',
     contents: prompt,
     config: { responseMimeType: 'application/json' },
-  });
+  }));
 
   const parsed = JSON.parse(response.text || '{}');
 

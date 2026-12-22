@@ -6,25 +6,25 @@
     "attempts": 1,
     "toolsTotal": 3,
     "toolsPassed": 3,
-    "durationSec": 12.1
+    "durationSec": 39.7
   },
   {
     "name": "Petstore v3",
     "url": "https://petstore3.swagger.io/api/v3/openapi.json",
-    "passed": true,
-    "attempts": 2,
-    "toolsTotal": 3,
-    "toolsPassed": 3,
-    "durationSec": 21.7
-  },
-  {
-    "name": "httpbin",
-    "url": "https://httpbin.org/spec.json",
     "passed": false,
     "attempts": 4,
     "toolsTotal": 3,
     "toolsPassed": 2,
-    "durationSec": 38.3
+    "durationSec": 90
+  },
+  {
+    "name": "httpbin",
+    "url": "https://httpbin.org/spec.json",
+    "passed": true,
+    "attempts": 1,
+    "toolsTotal": 3,
+    "toolsPassed": 3,
+    "durationSec": 29.4
   },
   {
     "name": "DummyJSON",
@@ -33,15 +33,15 @@
     "attempts": 1,
     "toolsTotal": 3,
     "toolsPassed": 3,
-    "durationSec": 8.7
+    "durationSec": 32.1
   },
   {
     "name": "Swagger Petstore v2",
     "url": "https://petstore.swagger.io/v2/swagger.json",
-    "passed": true,
-    "attempts": 2,
+    "passed": false,
+    "attempts": 4,
     "toolsTotal": 3,
-    "toolsPassed": 3,
-    "durationSec": 20.3
+    "toolsPassed": 2,
+    "durationSec": 89
   }
 ]

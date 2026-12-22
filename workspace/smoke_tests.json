@@ -2,8 +2,8 @@
   "find_pet_by_id": {
     "petId": 1
   },
+  "get_store_inventory": {},
   "get_user_by_name": {
     "username": "user1"
-  },
-  "get_store_inventory": {}
+  }
 }

@@ -1,6 +1,7 @@
 
 import 'dotenv/config';
 import { GoogleGenAI } from '@google/genai';
+import { withRetry } from './retry.js';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -182,11 +183,11 @@ Respond ONLY with valid JSON:
 `;
 
     const repairStart = Date.now();
-    const response = await ai.models.generateContent({
+    const response = await withRetry(() => ai.models.generateContent({
       model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: { responseMimeType: 'application/json' },
-    });
+    }));
 
     await logStep({
       specUrl,
