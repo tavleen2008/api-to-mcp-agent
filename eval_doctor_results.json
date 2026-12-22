@@ -8,8 +8,8 @@
     "stripSteps": 3,
     "doctorRecovered": true,
     "doctorSteps": 3,
-    "doctorTokens": 746,
-    "doctorLatencyMs": 7875
+    "doctorTokens": 739,
+    "doctorLatencyMs": 8960
   },
   {
     "scenario": "rate_limit_backoff",
@@ -20,8 +20,8 @@
     "stripSteps": 3,
     "doctorRecovered": true,
     "doctorSteps": 3,
-    "doctorTokens": 790,
-    "doctorLatencyMs": 5671
+    "doctorTokens": 795,
+    "doctorLatencyMs": 11369
   },
   {
     "scenario": "opaque_id_lookup",
@@ -42,9 +42,9 @@
     "rawSteps": 2,
     "stripRecovered": false,
     "stripSteps": 2,
-    "doctorRecovered": true,
+    "doctorRecovered": false,
     "doctorSteps": 2,
-    "doctorTokens": 734,
-    "doctorLatencyMs": 9589
+    "doctorTokens": 719,
+    "doctorLatencyMs": 5653
   }
 ]
