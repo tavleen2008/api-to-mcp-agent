@@ -6,29 +6,20 @@ serveStdio(() => {
   const server = new McpServer({ name: 'generated-mcp', version: '1.0.0' });
 
   server.registerTool(
-    'find_pet_by_id',
+    'get_latest_rates',
     {
-      description: 'Find pet by ID',
+      description: 'Get the latest foreign exchange reference rates',
       inputSchema: z.object({
-        petId: z.number().describe('ID of pet to return')
+        base: z.string().optional().describe('Base currency (e.g., USD)'),
+        symbols: z.string().optional().describe('Comma-separated list of symbols to restrict rates to (e.g., USD,JPY)')
       }),
     },
     async (args) => {
-      const res = await fetch(`https://petstore.swagger.io/v2/pet/1`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(await res.json())}`);
-      const data = await res.json();
-      return { content: [{ type: 'text', text: JSON.stringify(data) }] };
-    }
-  );
-
-  server.registerTool(
-    'get_store_inventory',
-    {
-      description: 'Returns pet inventories by status',
-      inputSchema: z.object({}),
-    },
-    async () => {
-      const res = await fetch(`https://petstore.swagger.io/v2/store/inventory`);
+      const url = new URL('https://api.frankfurter.dev/v1/latest');
+      if (args.base) url.searchParams.append('base', args.base);
+      if (args.symbols) url.searchParams.append('symbols', args.symbols);
+      
+      const res = await fetch(url.toString());
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       return { content: [{ type: 'text', text: JSON.stringify(data) }] };
@@ -36,15 +27,35 @@ serveStdio(() => {
   );
 
   server.registerTool(
-    'get_user_by_name',
+    'get_historical_rates',
     {
-      description: 'Get user by user name',
+      description: 'Get rates for a past date in YYYY-MM-DD format',
       inputSchema: z.object({
-        username: z.string().describe('The name that needs to be fetched. Use user1 for testing.')
+        date: z.string().describe('The date for the historical rates in YYYY-MM-DD format'),
+        base: z.string().optional().describe('Base currency (e.g., USD)'),
+        symbols: z.string().optional().describe('Comma-separated list of symbols (e.g., USD,JPY)')
       }),
     },
     async (args) => {
-      const res = await fetch(`https://petstore.swagger.io/v2/user/test`);
+      const url = new URL(`https://api.frankfurter.dev/v1/${args.date}`);
+      if (args.base) url.searchParams.append('base', args.base);
+      if (args.symbols) url.searchParams.append('symbols', args.symbols);
+
+      const res = await fetch(url.toString());
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return { content: [{ type: 'text', text: JSON.stringify(data) }] };
+    }
+  );
+
+  server.registerTool(
+    'get_currencies',
+    {
+      description: 'Get all available currencies supported by the Frankfurter API',
+      inputSchema: z.object({}),
+    },
+    async () => {
+      const res = await fetch('https://api.frankfurter.dev/v1/currencies');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       return { content: [{ type: 'text', text: JSON.stringify(data) }] };

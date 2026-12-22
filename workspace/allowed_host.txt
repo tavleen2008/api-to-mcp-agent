@@ -1,1 +1,1 @@
-petstore.swagger.io
+api.frankfurter.dev

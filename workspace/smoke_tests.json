@@ -1,9 +1,11 @@
 {
-  "find_pet_by_id": {
-    "petId": 1
+  "get_latest_rates": {
+    "base": "USD",
+    "symbols": "EUR,GBP"
   },
-  "get_store_inventory": {},
-  "get_user_by_name": {
-    "username": "user1"
-  }
+  "get_historical_rates": {
+    "date": "2023-01-15",
+    "base": "EUR"
+  },
+  "get_currencies": {}
 }
